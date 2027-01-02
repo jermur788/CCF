@@ -132,6 +132,13 @@ internal static class RackCoach
         "Keep a Crop Tree", "Choose one rival to remove.", "Keep a Habitat Tree", "Choose your own Crop Tree"
     };
 
+    // Pressing a selected can's key again stows it.
+    internal static string CanHint(string kind, string held) => kind == held ? "Your can is ready. Left-click" : kind switch {
+        "HabitatTree" => "Press H for the white can. Left-click",
+        "PendingFell" => "Press X for the orange can. Left-click",
+        _ => "Press C for the blue can. Left-click"
+    };
+
     internal static RackGuide FirstGuide(RackFirstReport first, Func<string, string> name, string spray, RackLens lens = RackLens.Off)
     {
         string Tree(string id) => Short(name(id));
@@ -142,7 +149,6 @@ internal static class RackCoach
         };
         string warning = first.WrongMark == null ? null :
             RackWalkHud.RecoveryText(Tree(first.Spotlight), RackStand.Label(first.WrongMark));
-        string Can(string kind, string key) => kind == spray ? "Your can is ready. Left-click" : $"Press {key} and left-click";
         RackGuide Card(string title, string copy, string how, string why = null) =>
             new(first.Step, title, copy, FirstChecks,
                 new[] { first.Released > 0 || first.Step == RackStep.FirstRival, first.Released > 0,
@@ -161,18 +167,18 @@ internal static class RackCoach
                     (first.Starter == RackFirstWalk.StarterCropTree ? "" : "The usual example is unavailable. ") +
                     "Look at its trunk and upper crown. Keep it as your first Crop Tree.",
                     (first.Step == RackStep.FirstInspect ? "Aim nearby and press E to inspect. " : "") +
-                    $"{Can("CropTree", "C")} the trunk to paint it blue.");
+                    $"{CanHint("CropTree", spray)} the trunk to paint it blue.");
             case RackStep.FirstRival:
                 string tree = Tree(first.Crop);
                 if (first.NoRival) return Card($"Leave {tree} standing",
                     "There’s no available rival here. Keep this tree and try another group.",
-                    $"{cropLens} Check another Crop Tree. C and left-click keep a new one.",
+                    $"{cropLens} Check another Crop Tree. {CanHint("CropTree", spray)} to keep a new one.",
                     "A free crown needs no cut. Look for an example where a neighbour is pressing in.");
                 if (first.Awaiting) return Card($"Look up at {tree}", "The Stand Map is still ranking its rivals.",
                     $"{cropLens} Aim at the blue mark up close.", "The rankings come from this woodland.");
                 return Card($"Give {tree} room",
                     "Which crowns press into it? Choose one rival to remove. A second is optional.",
-                    $"{cropLens} Click the blue trunk for rival rings. {Can("PendingFell", "X")} your choice.",
+                    $"{cropLens} Click the blue trunk for rival rings. {CanHint("PendingFell", spray)} your choice.",
                     "Removing a competing neighbour releases the crown. Deeper red means stronger competition. You decide which side needs space.");
             case RackStep.HabitatInspect:
             case RackStep.HabitatMark:
@@ -181,12 +187,12 @@ internal static class RackCoach
                     (first.CoarseBranches ? "See the heavy side branches? This coarse branching gives the tree a spreading shape and can shelter wildlife." :
                         "Look at its shape and branches. A Habitat Tree can give wildlife shelter."),
                     (first.Step == RackStep.HabitatInspect ? "Follow the gold marker. Press E to inspect. " : "") +
-                    $"{Can("HabitatTree", "H")} to protect this Habitat Tree.",
+                    $"{CanHint("HabitatTree", spray)} to protect this Habitat Tree.",
                     "Heavy branches and other unusual features can provide shelter even if a trunk makes poor timber.");
             case RackStep.OwnCrop:
                 return Card(first.Own == 0 ? "Choose your own Crop Tree" : "Choose one more Crop Tree",
                     "Look for a full crown and a straight trunk. " + SpacingGuide,
-                    $"{cropLens} Use E to inspect. {Can("CropTree", "C")} to keep it. Use X only if a rival needs removing. " +
+                    $"{cropLens} Use E to inspect. {CanHint("CropTree", spray)} to keep it. Use X only if a rival needs removing. " +
                     "Scrolling the middle mouse button cycles through paint canisters.",
                     "Amber rings are suggestions. You can choose another tree.");
             case RackStep.Review:
@@ -195,10 +201,10 @@ internal static class RackCoach
                     ReturnHow);
             case RackStep.Habitat:
                 return Card("Keep a Habitat Tree", "The usual example is unavailable. Look for heavy branches or holes.",
-                    "Inspect with E. Use H and left-click to keep it.", "A tree can provide shelter for wildlife.");
+                    $"Inspect with E. {CanHint("HabitatTree", spray)} to keep it.", "A tree can provide shelter for wildlife.");
             default:
                 return Card("Keep a Crop Tree", "The usual example is unavailable. Look for a strong crown.",
-                    "Inspect with E. Use C and left-click to keep it.", SpacingGuide);
+                    $"Inspect with E. {CanHint("CropTree", spray)} to keep it.", SpacingGuide);
         }
     }
 

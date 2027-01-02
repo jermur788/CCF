@@ -503,6 +503,11 @@
 .session-card .btn:hover { color: white; background-color: rgb(48, 77, 70); }
 .session-card .btn:focus { color: white; background-color: rgb(42, 69, 63); border-color: rgb(242, 212, 114); }
 .session-card .btn:focus:hover { color: white; background-color: rgb(54, 88, 79); }
+.session-card .btn.prompted-return {
+    background-color: #f2d472; color: #152e25; border-color: #f2d472; border-width: 3px; -unity-font-style: bold;
+}
+.session-card .btn.prompted-return:hover { background-color: #fff0b8; color: #152e25; }
+.session-card .btn.prompted-return:focus { background-color: #21463a; color: white; border-color: #f2d472; }
 .startup-card { padding-top: 28px; padding-bottom: 28px; }
 .startup-column { align-items: center; }
 .startup-copy { white-space: normal; -unity-text-align: middle-center; margin-bottom: 14px; }

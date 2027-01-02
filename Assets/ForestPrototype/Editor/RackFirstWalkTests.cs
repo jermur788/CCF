@@ -304,6 +304,9 @@ public sealed class RackFirstWalkTests
         now = rack.Do("x2", "PendingFell");
         Assert.That((now.Step, now.Spotlight), Is.EqualTo((RackStep.Habitat, (string)null)));
         Assert.That(Panel(now).Title, Is.EqualTo("Keep a Habitat Tree"));
+        Assert.That(Panel(now).How, Does.Contain("Press H for the white can. Left-click"));
+        Assert.That(RackCoach.FirstGuide(now, id => id, "HabitatTree").How,
+            Does.Contain("Your can is ready. Left-click").And.Not.Contain("Press H"));
         Assert.That(new RackFirstWalk().Follow(Array.Empty<RackFirstTree>(), null).Step, Is.EqualTo(RackStep.Crop), "nor does an empty rack stop the walk");
     }
 
@@ -323,7 +326,7 @@ public sealed class RackFirstWalkTests
     {
         var own = Panel(new RackFirstReport { Step = RackStep.OwnCrop });
         Assert.That(own.Copy, Does.Contain("5–7 m at first thinning").And.Contain("10–12 m at maturity"));
-        Assert.That(own.How, Is.EqualTo("Press F for Crop Lens. Use E to inspect. Press C and left-click to keep it. " +
+        Assert.That(own.How, Is.EqualTo("Press F for Crop Lens. Use E to inspect. Press C for the blue can. Left-click to keep it. " +
             "Use X only if a rival needs removing. Scrolling the middle mouse button cycles through paint canisters."));
         Assert.That(own.Why, Is.EqualTo("Amber rings are suggestions. You can choose another tree."));
     }

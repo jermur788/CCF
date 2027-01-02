@@ -276,6 +276,25 @@ public sealed class RackFieldVisitTests
         Assert.That(guide.Why, Does.Contain("5–7 m").And.Contain("10–12 m"));
     }
 
+    [Test]
+    public void SecondHalfSeparatesLensAndCanAndNeverAsksToStowTheRightCan()
+    {
+        var walk = new RackFieldVisit(RackVisit.SecondHalf, 0, map, new JObject(), null);
+        var report = new RackHalfReport { New = 1, HabitatAvailable = true, HabitatSuggested = true };
+        RackGuide ReadWith(string spray) => walk.Guide(default, 0, false, Vector2.up, false, false,
+            default, half: report, spray: spray);
+        var guide = ReadWith(null);
+        Assert.That(guide.How, Does.StartWith("Press H for the white can. Left-click"));
+        Assert.That(guide.Checks[2], Does.Contain("Press H for the white can. Left-click").And.Contain("Cycle lenses with F"));
+        var held = ReadWith("HabitatTree");
+        Assert.That(held.How, Does.StartWith("Your can is ready. Left-click"));
+        Assert.That(held.Checks[2], Does.Not.Contain("Press H"));
+        report.Remaining.Add("A");
+        Assert.That(ReadWith(null).How, Does.Contain("Press C for the blue can. Left-click"));
+        report.Unpaired.Add("MA-A-0001");
+        Assert.That(ReadWith("CropTree").How, Does.Contain("Press X for the orange can. Left-click"));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void TheSecondHalfFollowsTheActualPinDistanceAndLens(bool alreadyOn)

@@ -87,7 +87,7 @@ public sealed class RackWalkPlayTests
         var method = visit.GetType().GetMethod("Guide");
         object Observe(Vector2 point) => method.Invoke(visit, new object[] {
             point, -.8f, false, Vector2.up, false, false, default(Rect), true, true, null, true, null,
-            Enum.Parse(Runtime("RackLens"), "Off"), Enum.Parse(Runtime("TabletPage"), "Map"), false });
+            Enum.Parse(Runtime("RackLens"), "Off"), Enum.Parse(Runtime("TabletPage"), "Map"), false, null });
         var guide = Observe(spot);
         Assert.That(Get(visit, "Destination"), Is.EqualTo(bright));
 
@@ -734,6 +734,47 @@ public sealed class RackWalkPlayTests
         int arcs = gold.Where((lit, i) => lit && !gold[(i + 1) % gold.Length]).Count();
         if (planned) Assert.That(arcs, Is.AtLeast(3), site + " needs a dashed gold ring");
         else Assert.That(gold.Any(lit => lit), Is.False, site + " must have no gold ring");
+    }
+
+    [UnityTest]
+    public IEnumerator TwoRackTabletStaysZoomedOutAfterLayoutAndRemembersWheelZoom()
+    {
+        if (!Camera.main) cameraObject = new GameObject("Test eye", typeof(Camera)) { tag = "MainCamera" };
+        var tablet = Make("RackTablet", (object)null);
+        try
+        {
+            var display = Make("RackDisplay");
+            var maps = Array.CreateInstance(Runtime("RackMapSummary"), 2);
+            for (int i = 0; i < 2; i++)
+                maps.SetValue(Make("RackMapSummary", i, new Rect(i * 20, 0, 20, 40),
+                    Array.CreateInstance(Runtime("RackCrown"), 0), null, false), i);
+            var ctor = Runtime("RackHudState").GetConstructors().Single();
+            var values = ctor.GetParameters().Select(p => p.Name switch {
+                "display" => display,
+                "summaries" => maps,
+                "available" or "rackCount" => 2,
+                "position" => new Vector2(10, 30),
+                _ => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null
+            }).ToArray();
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var view = Runtime("RackTablet").GetField("view", flags);
+            var zoom = Runtime("RackTabletView").GetField("Zoom");
+            foreach (float expected in new[] { 1f, 1.25f })
+            {
+                Call(display, "Toggle");
+                for (int frame = 0; frame < 4; frame++)
+                {
+                    Call(tablet, "Render", ctor.Invoke(values));
+                    yield return null;
+                }
+                Assert.That(zoom.GetValue(view.GetValue(tablet)), Is.EqualTo(expected));
+                if (expected == 1)
+                    Runtime("RackTablet").GetMethod("ZoomBy", flags).Invoke(tablet, new object[] { 1.25f, null });
+                Call(display, "Toggle");
+                Call(tablet, "Hide");
+            }
+        }
+        finally { Call(tablet, "Dispose"); }
     }
 
     [UnityTest]

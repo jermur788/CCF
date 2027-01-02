@@ -133,9 +133,6 @@ internal sealed class RackTablet
     string focused, infoTree;
     TabletScope framing = OpeningScope;
     MapGesture gesture;
-    // Choose the initial scale after layout. Expanding or rotating the same
-    // map keeps the player's centre, zoom and selection.
-    bool frameOnLayout, adjusted;
     object drawn, grounded;
     string laidOut;
 
@@ -194,15 +191,10 @@ internal sealed class RackTablet
     internal static TabletScope Wider(TabletScope scope, bool complete) =>
         scope != TabletScope.Rack ? TabletScope.Rack : complete ? TabletScope.Plantation : TabletScope.Neighbours;
 
-    // Fit the whole active rack and allow some room for its neighbours. The dashed
-    // working half is a guide overlay, never the rectangle that controls the zoom.
-    internal static RackTabletView UprightOpening(Rect area, Rect bounds, Rect rack)
-    {
-        float fit = RackInk.Scale(area, bounds);
-        if (fit <= 0 || rack.width <= 0 || rack.height <= 0) return RackTabletView.Fit(bounds);
-        float zoom = .9f * RackInk.Scale(area, rack) / fit;
-        return new RackTabletView(zoom, rack.center).Clamped(bounds);
-    }
+    // A new walk or scope starts at minimum zoom. Reopening, expanding and
+    // receiving fresh marks for the same map preserve the player's view.
+    internal static RackTabletView ViewForBounds(Rect previous, RackTabletView current, Rect next) =>
+        previous == next ? current.Clamped(next) : RackTabletView.Fit(next);
 
     // A drag of `moved` panel units carries the map with it: what was under the pointer stays under it.
     internal static RackTabletView Dragged(RackTabletView view, Vector2 moved, Rect area, Rect bounds)
@@ -220,15 +212,8 @@ internal sealed class RackTablet
         drawOrder = visible.SelectMany(m => m.Crowns).ToArray();
         var next = Rect.MinMaxRect(visible.Min(m => m.Bounds.xMin), visible.Min(m => m.Bounds.yMin),
             visible.Max(m => m.Bounds.xMax), visible.Max(m => m.Bounds.yMax));
-        // A new mark keeps the view; a different set of racks starts from the opening frame.
-        if (next != bounds)
-        {
-            adjusted = false;
-            view = RackTabletView.Fit(next);
-            frameOnLayout = true;
-        }
+        view = ViewForBounds(bounds, view, next);
         bounds = next;
-        view = view.Clamped(bounds);
         pointing.Keep(id => Find(id) != null);
     }
 
@@ -244,14 +229,7 @@ internal sealed class RackTablet
     public void Render(in RackHudState next)
     {
         bool changed = state.Summaries != next.Summaries || state.Occupied != next.Occupied;
-        if (state.Occupied != next.Occupied)
-        {
-            gesture.Cancel();
-            frameOnLayout = true;
-        }
-        // An untouched map opens to the working rack in the hand and
-        // all racks in full screen. Keep a deliberate pan or zoom in both.
-        if (state.Expanded != next.Expanded && !adjusted) frameOnLayout = true;
+        if (state.Occupied != next.Occupied) gesture.Cancel();
         state = next;
         if (state.Expanded) body.FullMap();
         else body.Present();
@@ -263,15 +241,6 @@ internal sealed class RackTablet
         }
         if (changed) state.Waypoint.Check(state.Summaries);
         if (changed || visible == null) Fit();
-        bool laidOutForMode = state.Expanded ? canvas.contentRect.width > RackTabletBody.ShortSide + 1 :
-            Mathf.Abs(canvas.contentRect.width - RackTabletBody.ShortSide) < 1;
-        if (Book.Mapping && frameOnLayout && laidOutForMode && canvas.contentRect.height > 0)
-        {
-            var rack = visible.FirstOrDefault(m => m.Rack == state.Occupied);
-            view = state.Expanded ? RackTabletView.Fit(bounds)
-                : UprightOpening(canvas.contentRect, bounds, rack?.Bounds ?? bounds);
-            frameOnLayout = false;
-        }
         var mouse = Mouse.current;
         var point = mouse == null ? new Vector2(-1, -1) : body.Hit(mouse.position.ReadValue());
         bool pointer = state.Free && !state.Display.Looking && Application.isFocused && mouse != null;
@@ -352,7 +321,7 @@ internal sealed class RackTablet
             if (point.x >= 0)
             {
                 var moved = gesture.Hold(point);
-                if (moved != Vector2.zero) Move(Dragged(view, moved, area, bounds));
+                if (moved != Vector2.zero) view = Dragged(view, moved, area, bounds);
             }
         }
         else if (gesture.Held)
@@ -368,7 +337,7 @@ internal sealed class RackTablet
                 {
                     // A change of aspect ratio at high zoom can crop the south
                     // edge. Centre the pick before the plot starts shrinking.
-                    if (view.Zoom > 1) Move(new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds));
+                    if (view.Zoom > 1) view = new RackTabletView(view.Zoom, hit.Tree.Point).Clamped(bounds);
                     // In the guided second half the map click itself is the waypoint gesture.
                     if (state.Replicate && state.Guide.HasSection && state.Guide.Section.Contains(hit.Tree.Point) && !hit.Tree.MapOnly)
                         state.Waypoint.Set(hit.Map.Rack, hit.Tree);
@@ -393,25 +362,19 @@ internal sealed class RackTablet
             if (axis != Vector2.zero)
             {
                 float window = Mathf.Max(bounds.width, bounds.height) / view.Zoom;
-                Move(view.Pan(Vector2.ClampMagnitude(axis, 1) * (window * RackTabletView.KeysPerSecond * Time.unscaledDeltaTime), bounds));
+                view = view.Pan(Vector2.ClampMagnitude(axis, 1) * (window * RackTabletView.KeysPerSecond * Time.unscaledDeltaTime), bounds);
             }
         }
     }
 
     static float Key(UnityEngine.InputSystem.Controls.KeyControl key) => key.isPressed ? 1 : 0;
 
-    void Move(RackTabletView next)
-    {
-        adjusted = true;
-        view = next;
-    }
-
     // Zoom about the pointer, or about the middle of the map for the buttons.
     void ZoomBy(float factor, Vector2? local)
     {
         Rect area = canvas.contentRect;
         var anchor = local.HasValue ? view.Unproject(local.Value, area, bounds) : view.Centre;
-        Move(view.ZoomAt(factor, anchor, bounds));
+        view = view.ZoomAt(factor, anchor, bounds);
     }
 
     (RackMapSummary Map, RackCrown Tree)? Find(string id)
@@ -431,7 +394,7 @@ internal sealed class RackTablet
             f.Map.Rack == state.Occupied && state.Ranks.ContainsKey(id), () => state.LensCrop);
     }
 
-    internal static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 9, 15);
+    internal static float ArrowRadius(float scale) => Mathf.Clamp(scale * 1.1f, 17, 20);
     // Reserve room for a legible C or H even at the full-screen overview scale.
     const float MinRoleRadius = 11;
     internal static float BadgeRadius(float scale) => Mathf.Clamp(scale * .55f, 6, 11.7f);
@@ -455,7 +418,7 @@ internal sealed class RackTablet
         Mathf.Min(RackMapInk.OnGlass(radius, factor, scale), Mathf.Max(6, scale * .98f));
 
     // Keep the entire glyph just inside the plot even if its halo crosses an edge.
-    static Vector2 OnPage(Vector2 centre, Rect area, float radius) => new(
+    internal static Vector2 OnPage(Vector2 centre, Rect area, float radius) => new(
         Mathf.Clamp(centre.x, radius + 1, area.width - radius - 1),
         Mathf.Clamp(centre.y, radius + 1, area.height - radius - 1));
 
@@ -749,7 +712,7 @@ internal sealed class RackTablet
             RackMapInk.Waypoint(p, Project(pin.Tree.Point));
         else if (state.Cue.Shown && bounds.Contains(state.Cue.Point))
             RackMapInk.Solid(p, Project(state.Cue.Point), 14, gold, 3);
-        PlayerArrow(p, at, d, arrow);
+        PlayerArrow(p, view.Zoom == RackTabletView.MinZoom ? OnPage(at, area, arrow + 1) : at, d, arrow);
     }
 
     internal static void DrawBadge(Painter2D p, Vector2 c, Rect area, float radius, string mark)

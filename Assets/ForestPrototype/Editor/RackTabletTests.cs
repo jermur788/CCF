@@ -151,7 +151,7 @@ public sealed class RackTabletTests
         var rack = new Rect(0, 0, 20, 40);
         var half = new Rect(0, 0, 20, 20);
         // Filling a half is a deliberate zoom now. The lesson outline never crops the opening.
-        var opening = RackTablet.UprightOpening(frame, stand, rack);
+        var opening = RackTablet.ViewForBounds(default, default, stand);
         Assert.That(frame.Contains(opening.Project(rack.max, frame, stand)), Is.True);
         float fill = (frame.height - 22) / (half.height * opening.Scale(frame, stand));
         var zoomed = opening.ZoomAt(fill, half.center, stand);
@@ -171,7 +171,7 @@ public sealed class RackTabletTests
         foreach (float x in new[] { 0, 20 })
         {
             var rack = new Rect(x, 0, 20, 40);
-            var view = RackTablet.UprightOpening(frame, stand, rack);
+            var view = RackTablet.ViewForBounds(default, default, stand);
             Vector2 At(Vector2 p) => view.Project(p, frame, stand);
             var diagonal = At(rack.max) - At(rack.min);
             Assert.That(-diagonal.y, Is.LessThan(frame.height - 40));

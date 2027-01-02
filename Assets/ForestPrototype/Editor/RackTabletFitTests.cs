@@ -1340,7 +1340,18 @@ public sealed class RackTabletFitTests
         var area = book.Plot.contentRect;
         var stand = new Rect(0, 0, 40, 40);
         var rack = new Rect(0, 0, 20, 40);
-        var view = RackTablet.UprightOpening(area, stand, rack);
+        var view = RackTablet.ViewForBounds(default, default, stand);
+        Assert.That(view.Zoom, Is.EqualTo(1));
+        Assert.That(view.Centre, Is.EqualTo(stand.center));
+        Assert.That(area.Contains(view.Project(stand.max, area, stand)), Is.True);
+        float radius = RackTablet.ArrowRadius(view.Scale(area, stand));
+        Assert.That(radius, Is.GreaterThanOrEqualTo(17));
+        foreach (var edge in new[] { stand.min, stand.max })
+        {
+            var marker = RackTablet.OnPage(view.Project(edge, area, stand), area, radius + 1);
+            Assert.That(area.Contains(marker - Vector2.one * radius), Is.True);
+            Assert.That(area.Contains(marker + Vector2.one * radius), Is.True);
+        }
         Vector2 At(Vector2 p) => view.Project(p, area, stand);
         Assert.That(At(rack.min).x, Is.GreaterThan(area.xMin + 5));
         Assert.That(At(rack.max).y, Is.GreaterThan(area.yMin + 5));
@@ -1348,6 +1359,8 @@ public sealed class RackTabletFitTests
         Assert.That(At(rack.max).x, Is.LessThan(area.xMax - 5));
         var zoom = view.ZoomAt(RackTabletView.WheelStep, rack.center, stand);
         Assert.That(zoom.Zoom, Is.GreaterThan(view.Zoom));
+        Assert.That(RackTablet.ViewForBounds(stand, zoom, stand), Is.EqualTo(zoom));
+        Assert.That(RackTablet.ViewForBounds(stand, zoom, rack), Is.EqualTo(RackTabletView.Fit(rack)));
         Assert.That(zoom.ZoomAt(1 / RackTabletView.WheelStep, rack.center, stand).Zoom, Is.EqualTo(view.Zoom).Within(.001));
         Assert.That(zoom.ZoomAt(100, rack.center, stand).Zoom, Is.EqualTo(8));
         Assert.That(zoom.ZoomAt(.001f, rack.center, stand).Zoom, Is.EqualTo(1));
