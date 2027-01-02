@@ -87,8 +87,9 @@ public sealed class RackTabletFitTests
             Assert.That(Visible(row), Is.True);
             Assert.That(row.childCount, Is.EqualTo(tree.Assessed ? 3 : 1));
             // First orange pixel in the 720p free walk, measured against the stowed frame.
-            const int canTop = 370;
-            Assert.That(canTop - Mathf.RoundToInt(card.worldBound.yMax * .8f), Is.GreaterThanOrEqualTo(61));
+            int canTop = height == 720 ? 370 : 556;
+            int gap = canTop - Mathf.RoundToInt(card.worldBound.yMax * settings.scale);
+            Assert.That(gap, Is.GreaterThanOrEqualTo(61 * height / 720));
             foreach (var tile in row.Children())
             {
                 var heading = tile.Q<Label>(className: "inspection-kicker");
@@ -1369,6 +1370,24 @@ public sealed class RackTabletFitTests
             if (saved == -1) PlayerPrefs.DeleteKey(RackDisplay.HelpKey);
             else PlayerPrefs.SetInt(RackDisplay.HelpKey, saved);
         }
+    }
+
+    [TestCase(500, 800)]
+    [TestCase(1080, 559)]
+    public void DefaultScopeFitsEveryRackBeforeTheFirstZoom(int width, int height)
+    {
+        var book = Open(width, height);
+        var racks = Enumerable.Range(0, 4).Select(i =>
+            new RackMapSummary(i, new Rect(i * 20, 0, 20, 40), Array.Empty<RackCrown>())).ToArray();
+        var visible = RackTablet.Framed(racks, 2, RackTablet.OpeningScope, true);
+        CollectionAssert.AreEqual(racks, visible);
+        var stand = new Rect(0, 0, 80, 40);
+        var view = RackTablet.ViewForBounds(default, default, stand);
+        Assert.That(view.Zoom, Is.EqualTo(1));
+        var plot = book.Plot.contentRect;
+        foreach (var rack in visible)
+            foreach (var corner in new[] { rack.Bounds.min, rack.Bounds.max })
+                Assert.That(plot.Contains(view.Project(corner, plot, stand)), Is.True);
     }
 
     [TestCase(720)]
