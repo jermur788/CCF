@@ -1744,8 +1744,9 @@ function renderLearnTab() {
 
 function clearSpotlights() {
   for (const node of document.querySelectorAll('.tutorial-spotlight')) {
-    node.classList.remove('tutorial-spotlight', 'first-walk');
+    node.classList.remove('tutorial-spotlight');
     if (!node.hasAttribute('data-next-action')) describeCue(node, false);
+    if (node.id === 'walk-rack') node.classList.remove('first-walk');
   }
 }
 
@@ -1856,8 +1857,8 @@ function paintGuidedControl(step) {
   clearSpotlights();
   if (!visible(target)) return;
   target.classList.add('tutorial-spotlight');
-  if (target.id === 'walk-rack' && !progress.walkCueUsed) target.classList.add('first-walk');
   describeCue(target, true);
+  if (target.id === 'walk-rack' && !progress.walkCueUsed) target.classList.add('first-walk');
   if (target.closest('#side') || target.id === 'tutorial-continue') target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
