@@ -267,6 +267,18 @@ await withFreshServer(async ({ baseUrl, url }) => {
       console.log('Living beech', living.map(t => t.juvenileId));
       await shot('09-executed');
       await checkOverlays();
+      if (await page.isVisible('#overlays-panel')) await click('#overlays-close');
+      await page.focus('#view25d-host');
+      await page.keyboard.press('q');
+      await page.waitForFunction(id => store.state.areaId === id && !store.state.busy, living[0].areaId);
+      await click('#side-more');
+      await click('#side-more-menu [data-pane-button="trees"]');
+      await click('[data-pj-select="' + living[0].juvenileId + '"]');
+      await page.locator('#pj-facts').waitFor();
+      await shot('planted');
+      const planted = page.locator('#pj-facts div').filter({ hasText: 'Planted' });
+      assert.equal(await planted.locator('dt').innerText(), 'Planted');
+      assert.equal(await planted.locator('dd').innerText(), 'Year ' + living[0].plantingYear);
     } catch (error) {
       console.error(await page.locator('#learn-step').textContent(), errors);
       if (output) await page.screenshot({ path: join(output, 'failure-' + width + '.png') });

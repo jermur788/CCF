@@ -516,7 +516,7 @@ import { areaView, clearGroundPin, readGroundPin, setGroundPin, PLANTING_LIGHT_G
       : 'Died in Year ' + j.deathYear + (cause ? ' · ' + cause : '');
     byId('pj-facts').replaceChildren(
       pair('Species', spName), pair('Height', fixed(j.heightM, 2) + ' m'),
-      pair('Age', fixed(j.ageYears, 1) + ' years'), pair('Planted', 'for Year ' + j.plantingYear));
+      pair('Age', fixed(j.ageYears, 1) + ' years'), pair('Planted', 'Year ' + j.plantingYear));
     const assessed = j.lastAssessmentYear >= 0;
     // Vegetation deaths precede the year's browse check, so the browse flag may be from an earlier year.
     const browse = !assessed ? 'Not assessed yet' : j.deathCause === 'vegetation' ? 'Not assessed that year'
