@@ -244,7 +244,12 @@ public sealed partial class StandaloneSessionMenu
             bridge.WelcomeFirstWalk && rackStand.OpeningComplete);
         pauseReturn = PauseExit(column, exit, observe ? ContinueToManagement : bridge == null ? Quit : ReturnToManagement, requested);
         pauseReturn.SetEnabled(!locked);
-        if (locked) StartupLabel(column, OpeningNote, 18, false, 8);
+        if (locked)
+        {
+            // The session card's hover style would otherwise light up even a disabled button.
+            pauseReturn.pickingMode = PickingMode.Ignore;
+            StartupLabel(column, OpeningNote, 18, false, 8);
+        }
         StartupLabel(column, VersionLabel, 15, false, 0);
         FocusWhenReady(resume);
     }

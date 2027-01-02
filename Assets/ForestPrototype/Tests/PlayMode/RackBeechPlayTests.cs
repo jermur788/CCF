@@ -248,7 +248,9 @@ public sealed class RackBeechPlayTests : InputTestFixture
             Release(keyboard.f10Key);
             yield return null;
         }
-        Assert.That(PauseReturn().enabledSelf, Is.False);
+        var locked = PauseReturn();
+        Assert.That(locked.enabledSelf, Is.False);
+        Assert.That(locked.pickingMode, Is.EqualTo(PickingMode.Ignore));
         Assert.That(card.Query<Label>().ToList().Any(l => l.text == "Finish the opening marks first."), Is.True);
         yield return Shortcut();
         Assert.That(Get(session, "Closing"), Is.False);
