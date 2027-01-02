@@ -4335,7 +4335,7 @@ import { cellName, clearGroundPin, readGroundPin, whenIdle, DEFAULT_REASON, isRa
       event.preventDefault();
       return;
     }
-    if (!byId('square-actions').hidden && event.key === 'Tab') {
+    if (event.key === 'Tab' && byId('square-actions').contains(event.target)) {
       event.preventDefault();
       const buttons = [...byId('square-actions').querySelectorAll('button:enabled')];
       const next = buttons[buttons.indexOf(event.target) + (event.shiftKey ? -1 : 1)];
