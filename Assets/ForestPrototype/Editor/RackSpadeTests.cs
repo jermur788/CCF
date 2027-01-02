@@ -108,6 +108,9 @@ public sealed class RackSpadeTests
         kit.PoseView(eye.transform);
         var stem = kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == "Whip");
         Assert.That(Vector3.Distance(stem.position, spot + Vector3.up * .141f), Is.LessThan(.004f));
+        var shoot = stem.GetComponentsInChildren<MeshFilter>().Single();
+        Assert.That(Vector3.Distance(shoot.transform.position, spot - Vector3.up * RackSaplings.SinkM),
+            Is.LessThan(.004f));
     }
 
     [Test]
@@ -119,7 +122,7 @@ public sealed class RackSpadeTests
             "stock_whips", "planting_spade_hero", "seedling_beech_hand", "seedling_oak_hand", "shoulder_braces", "soil_slit"
         }));
         Assert.That(parts.Where(p => !p.enabled).Select(p => p.name),
-            Is.EquivalentTo(new[] { "shoulder_braces", "soil_slit", "seedling_oak_hand" }));
+            Is.EquivalentTo(new[] { "shoulder_braces", "soil_slit", "seedling_oak_hand", "seedling_beech_hand", "stock_whips" }));
         var field = parts.Select(p => p.sharedMaterial).Distinct().Single();
         Assert.That(field.shader.name, Is.EqualTo("CCF/Held Tool"));
         Assert.That(field.GetTexture("_BaseMap").name, Is.EqualTo("Field_BaseColor"));
@@ -141,8 +144,8 @@ public sealed class RackSpadeTests
             kit.Tick("sessile-oak", .1f);
             Assert.That(draft.activeSelf, Is.False);
             Assert.That(kit.Working, Is.True);
-            Assert.That(kit.Rig.GetComponentsInChildren<Renderer>().Single(r => r.enabled &&
-                r.name.StartsWith("seedling_")).name, Is.EqualTo("seedling_beech_hand"));
+            Assert.That(kit.Rig.GetComponentsInChildren<MeshFilter>().Single(p =>
+                p.sharedMesh.name.EndsWith("_Roots")).sharedMesh.name, Is.EqualTo("Beech_Roots"));
             switch (path)
             {
                 case "move": eye.transform.position += Vector3.forward; break;
@@ -161,25 +164,104 @@ public sealed class RackSpadeTests
         finally { Object.DestroyImmediate(draft); }
     }
 
-    [TestCase("beech")]
-    [TestCase("sessile-oak")]
-    public void DraftHasAReadableCrownAndStemAtTenMetres(string species)
+    [TestCase("beech", "EuropeanBeech", .5369f)]
+    [TestCase("sessile-oak", "SessileOak", .4968f)]
+    public void SameStockFromBagToHandToDraftToLivingTree(string species, string planted, float metres)
     {
-        var tree = RackSaplings.Draft(species, null);
+        var floor = new GameObject("Stock test floor");
+        var plan = RackSaplings.Draft(species, floor.transform);
+        var ink = RackPlanting.GhostMaterial();
+        var preview = RackSaplings.Draft(species, floor.transform, ink);
         try
         {
-            var parts = tree.GetComponentsInChildren<Renderer>();
-            var crown = parts.Single(r => r.name == "Crown");
-            var stem = parts.Single(r => r.name == "Trunk");
-            Assert.That(crown.bounds.size.x, Is.GreaterThan(.42f));
-            Assert.That(stem.bounds.size.y, Is.GreaterThan(.6f));
-            Assert.That(crown.bounds.max.y, Is.InRange(1.05f, 1.3f));
-            eye.fieldOfView = 75;
-            eye.transform.position = new Vector3(0, 1.68f, -10);
-            eye.transform.LookAt(Vector3.up * .5f);
-            float top = eye.WorldToViewportPoint(Vector3.up * crown.bounds.max.y).y;
-            float foot = eye.WorldToViewportPoint(Vector3.zero).y;
-            Assert.That((top - foot) * 720, Is.GreaterThan(48));
+            var relief = new RackRelief(floor.transform, new(),
+                Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>().relief);
+            var order = Newtonsoft.Json.Linq.JObject.FromObject(new {
+                id = "test", species = planted, xM = 0, zM = 0, heightM = .6f, hasShelter = false, shelterActive = false
+            });
+            RackSaplings.Plant(new Newtonsoft.Json.Linq.JArray(order), relief);
+            var living = GameObject.Find("Planted sapling test");
+            living.transform.parent.SetParent(floor.transform);
+            kit.Sample(RackSpade.Motion.Full, 61 / 24f, species);
+            var whip = kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == "Whip");
+            var hand = whip.GetComponentsInChildren<MeshFilter>();
+            Assert.That(hand.Length, Is.EqualTo(2), "One stem and its bare roots");
+            var stem = hand.Single(p => p.sharedMesh.name.EndsWith("_Stem"));
+            var roots = hand.Single(p => p.sharedMesh.name.EndsWith("_Roots"));
+            var bark = stem.GetComponent<Renderer>().sharedMaterial;
+            Assert.That(roots.GetComponent<Renderer>().sharedMaterial, Is.SameAs(bark));
+            var bundle = kit.Rig.GetComponentsInChildren<MeshFilter>().Where(p =>
+                !p.transform.IsChildOf(whip) && p.sharedMesh == stem.sharedMesh).ToArray();
+            Assert.That(bundle.Length, Is.GreaterThan(1));
+            Assert.That(kit.Rig.GetComponentsInChildren<MeshFilter>().Count(p =>
+                p.sharedMesh.name.EndsWith("_Roots")), Is.EqualTo(1));
+            foreach (var part in bundle.Append(stem).Append(plan.GetComponentsInChildren<MeshFilter>().Single())
+                .Append(living.GetComponentsInChildren<MeshFilter>().Single())
+                .Append(preview.GetComponentsInChildren<MeshFilter>().Single()))
+            {
+                var renderer = part.GetComponent<Renderer>();
+                Assert.That(part.sharedMesh, Is.SameAs(stem.sharedMesh));
+                Assert.That(renderer.sharedMaterial, Is.SameAs(part.transform.IsChildOf(preview.transform) ? ink : bark));
+                Assert.That(renderer.HasPropertyBlock(), Is.False);
+                float height = part.transform.TransformVector(Vector3.up * part.sharedMesh.bounds.size.y).magnitude;
+                Assert.That(height, Is.EqualTo(metres).Within(.001f));
+            }
+            Assert.That(plan.GetComponentInChildren<Renderer>().bounds.max.y,
+                Is.EqualTo(living.GetComponentInChildren<Renderer>().bounds.max.y - relief.Height(0, 0)).Within(.002f));
+        }
+        finally
+        {
+            Object.DestroyImmediate(ink);
+            Object.DestroyImmediate(floor);
+        }
+    }
+
+    [TestCase("beech", "EuropeanBeech")]
+    [TestCase("sessile-oak", "SessileOak")]
+    public void ShelteredDraftAndLivingStockFitTheSameTube(string species, string planted)
+    {
+        var floor = new GameObject("Shelter test floor");
+        try
+        {
+            var relief = new RackRelief(floor.transform, new(),
+                Resources.Load<GameObject>("Woodland/ForestFloor").GetComponent<WoodlandFloor>().relief);
+            var plan = RackSaplings.Draft(species, floor.transform, sheltered: true);
+            RackSaplings.DraftShelter(plan.transform, "planned", relief);
+            var order = Newtonsoft.Json.Linq.JObject.FromObject(new {
+                id = "protected", species = planted, xM = 0, zM = 0, heightM = .6f, hasShelter = true, shelterActive = true
+            });
+            RackSaplings.Plant(new Newtonsoft.Json.Linq.JArray(order), relief);
+            var living = GameObject.Find("Planted sapling protected");
+            living.transform.parent.SetParent(floor.transform);
+            Assert.That(living.transform.parent.Find("Tree shelter protected"), Is.Not.Null);
+            Assert.That(plan.transform.Find("Tree shelter planned"), Is.Not.Null);
+            var stem = living.GetComponentsInChildren<MeshFilter>().Single();
+            var draft = plan.transform.GetChild(0).GetComponentInChildren<MeshFilter>();
+            Assert.That(stem.sharedMesh, Is.SameAs(draft.sharedMesh));
+            Assert.That(stem.transform.lossyScale, Is.EqualTo(draft.transform.lossyScale));
+            Assert.That(stem.sharedMesh.vertices.Select(stem.transform.TransformPoint)
+                .Max(p => new Vector2(p.x, p.z).magnitude), Is.LessThan(.05f));
+        }
+        finally { Object.DestroyImmediate(floor); }
+    }
+
+    [TestCase("beech")]
+    [TestCase("sessile-oak")]
+    public void ShelteredStockStaysInsideTheTubeAndMeetsTheLeafyHeight(string species)
+    {
+        var tree = RackSaplings.Draft(species, null, sheltered: true);
+        try
+        {
+            var stem = tree.GetComponentInChildren<MeshFilter>();
+            foreach (float height in new[] { .6f, .74f, .8999f })
+            {
+                Assert.That(RackPlantingStock.Matches(species, height), Is.True);
+                RackPlantingStock.Seat(tree.transform.GetChild(0).gameObject, true, height);
+                var vertices = stem.sharedMesh.vertices.Select(stem.transform.TransformPoint);
+                Assert.That(vertices.Max(p => new Vector2(p.x, p.z).magnitude), Is.LessThan(.05f));
+            }
+            Assert.That(stem.GetComponent<Renderer>().bounds.size.y, Is.EqualTo(.9f).Within(.001f));
+            Assert.That(RackPlantingStock.Matches(species, .9f), Is.False);
         }
         finally { Object.DestroyImmediate(tree); }
     }
@@ -216,21 +298,37 @@ public sealed class RackSpadeTests
                     kit.Start(motion, species, new Vector3(15, .32f, 21), null);
                 kit.Sample(motion, frame / 48f, species);
                 kit.PoseView(eye.transform);
-                Assert.That(meshes.Single(m => m.enabled && m.name.StartsWith("seedling_")).name,
-                    Is.EqualTo(oak ? "seedling_oak_hand" : "seedling_beech_hand"));
+                var stock = kit.Rig.GetComponentsInChildren<MeshFilter>();
+                var whip = kit.Rig.GetComponentsInChildren<Transform>().Single(b => b.name == "Whip");
+                var shoots = stock.Where(p => p.transform.IsChildOf(whip) && p.name.EndsWith("_Stem")).ToArray();
+                Assert.That(shoots.Length, Is.EqualTo(index < 2 ? 0 : 1));
+                if (index >= 2)
+                    Assert.That(shoots[0].sharedMesh.name, Is.EqualTo(oak ? "Oak_Stem" : "Beech_Stem"));
+                foreach (var part in stock)
+                {
+                    var box = part.GetComponent<Renderer>().bounds;
+                    // The entire near rectangle fits inside this sphere.
+                    if (box.SqrDistance(eye.transform.position) <= .1f * .1f)
+                        Check(part.sharedMesh, part.transform.localToWorldMatrix, part.name);
+                }
                 foreach (var part in meshes)
                 {
                     if (!part.enabled) continue;
                     part.BakeMesh(skin);
-                    skin.GetVertices(vertices);
-                    Matrix4x4 toEye = eye.transform.worldToLocalMatrix * part.localToWorldMatrix;
+                    Check(skin, part.localToWorldMatrix, part.name);
+                }
+
+                void Check(Mesh mesh, Matrix4x4 localToWorld, string label)
+                {
+                    mesh.GetVertices(vertices);
+                    Matrix4x4 toEye = eye.transform.worldToLocalMatrix * localToWorld;
                     // The rear of the belt passes behind the head. Reject even
                     // a triangle bounding box touching the visible near rectangle,
                     // not just vertices whose projections lie inside the image.
                     float tangent = Mathf.Tan(VerticalFov * .5f * Mathf.Deg2Rad);
                     for (int i = 0; i < vertices.Count; i++)
                         vertices[i] = toEye.MultiplyPoint3x4(vertices[i]);
-                    skin.GetTriangles(triangles, 0);
+                    mesh.GetTriangles(triangles, 0);
                     for (int i = 0; i < triangles.Count; i += 3)
                     {
                         Vector3 a = vertices[triangles[i]], b = vertices[triangles[i + 1]], c = vertices[triangles[i + 2]];
@@ -241,7 +339,7 @@ public sealed class RackSpadeTests
                         float x = y * eye.aspect;
                         if (lo.x > x || lo.y > y || hi.x < -x || hi.y < -y || hi.z < 0) continue;
                         minimum = lo.z;
-                        closest = part.name + " " + frame / 2f;
+                        closest = label + " " + frame / 2f;
                     }
                 }
             }
