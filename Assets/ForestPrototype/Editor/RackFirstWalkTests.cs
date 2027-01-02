@@ -2157,7 +2157,12 @@ public sealed class RackFirstWalkTests
             var full = await walk.Mark("n2", "CropTree");
             Assert.That(full.Guide.Ready, Is.True);
             Assert.That(full.Guide.Done, Is.All.True);
-            Assert.That(full.Guide.How, Does.Contain(RackCoach.ReturnLabel));
+            Assert.That(full.Guide.How, Is.EqualTo("Keep marking competitors to fell here in 3D, or press Esc to return to the Stand Map to finish marking from above—it's faster."));
+            var hud = new RackWalkHud(new VisualElement());
+            hud.Render(full);
+            Assert.That(walk.Display.ReturnRequested, Is.True);
+            await walk.Mark("p1", "PendingFell");
+            Assert.That(bridge.MarkOf("p1"), Is.EqualTo("PendingFell"));
             var cleared = await walk.Mark("n2", "");
             Assert.That(cleared.Guide.Ready, Is.False);
         }, "replicate");
